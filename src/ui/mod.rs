@@ -633,6 +633,7 @@ pub fn shelf(
 /// Строка трека 1-в-1 со скриншотом 5.84.1 (`HorizontalCardContainer_root`, 56px):
 /// обложка 44×44 (или номер трека `1, 2, 3...` на странице альбома), индивидуально кликабельные артисты,
 /// оригинальная иконка `exclamation_xxs`, сердечко, hover `...` и время `02:39`.
+/// `all_tracks` передаётся через `Arc`, чтобы рендер списка из сотен треков не клонировал вектор на каждую строку.
 #[allow(clippy::too_many_arguments)]
 pub fn track_row(
     app: &YandexMusicApp,
@@ -642,7 +643,7 @@ pub fn track_row(
     list_kind: ListKind,
     list_id: String,
     list_title: String,
-    all_tracks: Vec<Track>,
+    all_tracks: std::sync::Arc<Vec<Track>>,
     cx: &mut Context<YandexMusicApp>,
 ) -> AnyElement {
     track_row_inner(
@@ -672,7 +673,7 @@ pub fn track_row_lazy(
     list_kind: ListKind,
     list_id: String,
     list_title: String,
-    all_tracks: Vec<Track>,
+    all_tracks: std::sync::Arc<Vec<Track>>,
     cx: &mut Context<YandexMusicApp>,
 ) -> AnyElement {
     track_row_inner(
@@ -702,7 +703,7 @@ pub fn track_row_numbered(
     list_kind: ListKind,
     list_id: String,
     list_title: String,
-    all_tracks: Vec<Track>,
+    all_tracks: std::sync::Arc<Vec<Track>>,
     cx: &mut Context<YandexMusicApp>,
 ) -> AnyElement {
     track_row_inner(
@@ -731,7 +732,7 @@ fn track_row_inner(
     list_kind: ListKind,
     list_id: String,
     list_title: String,
-    all_tracks: Vec<Track>,
+    all_tracks: std::sync::Arc<Vec<Track>>,
     cx: &mut Context<YandexMusicApp>,
 ) -> AnyElement {
     let is_current = app
@@ -776,7 +777,7 @@ fn track_row_inner(
                     list_kind,
                     list_id.clone(),
                     list_title.clone(),
-                    all_tracks.clone(),
+                    (*all_tracks).clone(),
                     index,
                 );
             }
@@ -1039,7 +1040,7 @@ pub fn track_columns_shelf(
     list_title: String,
     cx: &mut Context<YandexMusicApp>,
 ) -> AnyElement {
-    let all = tracks.to_vec();
+    let all = std::sync::Arc::new(tracks.to_vec());
     let cols: Vec<AnyElement> = tracks
         .chunks(4)
         .take(4)

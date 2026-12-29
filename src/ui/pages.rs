@@ -311,7 +311,7 @@ pub fn render_search(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
     }
 
     if let Some(res) = app.search_results.as_ref() {
-        let tracks = res.tracks.clone();
+        let tracks = std::sync::Arc::new(res.tracks.clone());
         if !tracks.is_empty() {
             sections.push(section(
                 "Треки",
@@ -488,14 +488,15 @@ pub fn render_search(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
                             .into_any_element(),
                     );
                 } else {
-                    let tracks_only: Vec<_> = app
-                        .search_history_items
-                        .iter()
-                        .filter_map(|e| match e {
-                            crate::app::SearchHistoryEntry::Track(t) => Some((**t).clone()),
-                            _ => None,
-                        })
-                        .collect();
+                    let tracks_only = std::sync::Arc::new(
+                        app.search_history_items
+                            .iter()
+                            .filter_map(|e| match e {
+                                crate::app::SearchHistoryEntry::Track(t) => Some((**t).clone()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>(),
+                    );
                     let cols: Vec<AnyElement> = app
                         .search_history_items
                         .chunks(5)
@@ -1496,11 +1497,17 @@ fn entity_icon_pill_btn(
         .into_any_element()
 }
 
-/// Диапазон индексов строк треков, близких к текущему окну прокрутки (для защиты очереди `Loader`).
-fn visible_track_window(app: &YandexMusicApp, header_h: f32) -> (usize, usize) {
+/// Виртуализированный диапазон индексов строк треков (строка `56px` + `gap 2px` = `58px`),
+/// чтобы рендер «Мне нравится» / больших плейлистов создавал только ~32 видимых элемента вместо 250–444+.
+fn virtual_track_range(app: &YandexMusicApp, header_h: f32, total: usize) -> (usize, usize) {
+    if total == 0 {
+        return (0, 0);
+    }
     let scroll_y = (-f32::from(app.main_scroll.offset().y)).max(0.0);
     let first = ((scroll_y - header_h).max(0.0) / 58.0) as usize;
-    (first.saturating_sub(4), first + 24)
+    let start = first.saturating_sub(6).min(total);
+    let end = (first + 28).min(total);
+    (start, end)
 }
 
 /// Полоса мгновенной фильтрации треков (используется на «Мне нравится» и больших плейлистах).
@@ -1849,25 +1856,37 @@ pub fn render_likes(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                     },
                 )
                 .child({
-                    let (v_lo, v_hi) = visible_track_window(app, 360.0);
+                    let total = shown_tracks.len();
+                    let (v_lo, v_hi) = virtual_track_range(app, 360.0, total);
+                    let shared = std::sync::Arc::new(shown_tracks);
+                    let top_h = v_lo as f32 * 58.0;
+                    let bot_h = (total.saturating_sub(v_hi)) as f32 * 58.0;
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .children(shown_tracks.iter().take(250).enumerate().map(|(i, t)| {
-                            track_row_lazy(
-                                app,
-                                "likes-row",
-                                i,
-                                i >= v_lo && i <= v_hi,
-                                t,
-                                ListKind::Likes,
-                                "likes".into(),
-                                "Мне нравится".into(),
-                                shown_tracks.clone(),
-                                cx,
-                            )
-                        }))
+                        .when(top_h > 0.5, |d| d.child(div().h(px(top_h)).flex_none()))
+                        .children(
+                            shared[v_lo..v_hi]
+                                .iter()
+                                .enumerate()
+                                .map(|(off, t)| {
+                                    let i = v_lo + off;
+                                    track_row_lazy(
+                                        app,
+                                        "likes-row",
+                                        i,
+                                        true,
+                                        t,
+                                        ListKind::Likes,
+                                        "likes".into(),
+                                        "Мне нравится".into(),
+                                        shared.clone(),
+                                        cx,
+                                    )
+                                }),
+                        )
+                        .when(bot_h > 0.5, |d| d.child(div().h(px(bot_h)).flex_none()))
                 }),
         )
 }
@@ -2102,25 +2121,37 @@ pub fn render_playlist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -
                         d.child(track_filter_bar(app, false, cx))
                     })
                     .child({
-                        let (v_lo, v_hi) = visible_track_window(app, 360.0);
+                        let total = shown_tracks.len();
+                        let (v_lo, v_hi) = virtual_track_range(app, 360.0, total);
+                        let shared = std::sync::Arc::new(shown_tracks);
+                        let top_h = v_lo as f32 * 58.0;
+                        let bot_h = (total.saturating_sub(v_hi)) as f32 * 58.0;
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(2.0))
-                            .children(shown_tracks.iter().take(250).enumerate().map(|(i, t)| {
-                                track_row_lazy(
-                                    app,
-                                    "pl-row",
-                                    i,
-                                    i >= v_lo && i <= v_hi,
-                                    t,
-                                    ListKind::Playlist,
-                                    pl_id_rows.clone(),
-                                    pl_title_rows.clone(),
-                                    shown_tracks.clone(),
-                                    cx,
-                                )
-                            }))
+                            .when(top_h > 0.5, |d| d.child(div().h(px(top_h)).flex_none()))
+                            .children(
+                                shared[v_lo..v_hi]
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(off, t)| {
+                                        let i = v_lo + off;
+                                        track_row_lazy(
+                                            app,
+                                            "pl-row",
+                                            i,
+                                            true,
+                                            t,
+                                            ListKind::Playlist,
+                                            pl_id_rows.clone(),
+                                            pl_title_rows.clone(),
+                                            shared.clone(),
+                                            cx,
+                                        )
+                                    }),
+                            )
+                            .when(bot_h > 0.5, |d| d.child(div().h(px(bot_h)).flex_none()))
                     }),
             )
         })
@@ -2394,7 +2425,8 @@ pub fn render_album(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                     ),
             )
             // Таблица треков альбома (`TrackAlbum`: нумерация `1, 2, 3...` без дублирования обложки)
-            .child(
+            .child({
+                let shared = std::sync::Arc::new(tracks.clone());
                 div()
                     .w_full()
                     .px(px(24.0))
@@ -2402,7 +2434,7 @@ pub fn render_album(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .children(tracks.iter().enumerate().map(|(i, t)| {
+                    .children(shared.iter().enumerate().map(|(i, t)| {
                         track_row_numbered(
                             app,
                             "alb-row",
@@ -2412,7 +2444,7 @@ pub fn render_album(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                             ListKind::Album,
                             alb_id_rows.clone(),
                             alb_title_rows.clone(),
-                            tracks.clone(),
+                            shared.clone(),
                             cx,
                         )
                     }))
@@ -2429,8 +2461,8 @@ pub fn render_album(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                                 .text_color(c(theme::TEXT_MUTED))
                                 .child(copy_line),
                         )
-                    }),
-            )
+                    })
+            })
         })
 }
 
@@ -2719,13 +2751,14 @@ pub fn render_artist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
                                 .flex_col()
                                 .gap(px(4.0))
                                 .child(section_header("Популярные треки", None))
-                                .child(
+                                .child({
+                                    let shared = std::sync::Arc::new(pop.clone());
                                     div()
                                         .flex()
                                         .flex_col()
                                         .gap(px(2.0))
                                         .children(
-                                            pop.iter().take(visible_pop_len).enumerate().map(
+                                            shared.iter().take(visible_pop_len).enumerate().map(
                                                 |(i, t)| {
                                                     track_row(
                                                         app,
@@ -2735,13 +2768,13 @@ pub fn render_artist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
                                                         ListKind::Artist,
                                                         art_id_rows.clone(),
                                                         art_name_rows.clone(),
-                                                        pop.clone(),
+                                                        shared.clone(),
                                                         cx,
                                                     )
                                                 },
                                             ),
-                                        ),
-                                )
+                                        )
+                                })
                                 .when(pop.len() > 5, |el| {
                                     el.child(
                                         div().pt(px(8.0)).child(search_filter_pill(
@@ -3214,12 +3247,13 @@ pub fn render_history(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) ->
                                         }),
                                 )
                                 // Треки внутри этой контекстной группы
-                                .child(
+                                .child({
+                                    let shared = std::sync::Arc::new(grp_tracks);
                                     div()
                                         .flex()
                                         .flex_col()
                                         .gap(px(2.0))
-                                        .children(grp_tracks.iter().take(40).enumerate().map(
+                                        .children(shared.iter().take(40).enumerate().map(
                                             |(i, t)| {
                                                 track_row(
                                                     app,
@@ -3229,12 +3263,12 @@ pub fn render_history(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) ->
                                                     ListKind::Tracks,
                                                     grp_id.clone(),
                                                     grp_title_rows.clone(),
-                                                    grp_tracks.clone(),
+                                                    shared.clone(),
                                                     cx,
                                                 )
                                             },
-                                        )),
-                                )
+                                        ))
+                                })
                         }))
                 }),
         )
