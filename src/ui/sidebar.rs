@@ -120,6 +120,8 @@ pub fn render_sidebar(
                     },
                     app.page == Page::Search,
                     collapsed,
+                    98.0,
+                    cx,
                     cx.listener(|this, _, _, cx| {
                         this.navigate(Page::Search);
                         this.input_focus = InputFocus::Search;
@@ -136,6 +138,8 @@ pub fn render_sidebar(
                     },
                     app.page == Page::Home,
                     collapsed,
+                    146.0,
+                    cx,
                     cx.listener(|this, _, _, cx| {
                         this.navigate(Page::Home);
                         cx.notify();
@@ -151,6 +155,8 @@ pub fn render_sidebar(
                     },
                     app.page == Page::Concerts,
                     collapsed,
+                    194.0,
+                    cx,
                     cx.listener(|this, _, _, cx| {
                         this.navigate(Page::Concerts);
                         cx.notify();
@@ -167,6 +173,8 @@ pub fn render_sidebar(
                         },
                         app.page == Page::NonMusic,
                         collapsed,
+                        242.0,
+                        cx,
                         cx.listener(|this, _, _, cx| {
                             this.navigate(Page::NonMusic);
                             cx.notify();
@@ -186,6 +194,12 @@ pub fn render_sidebar(
                     },
                     matches!(app.page, Page::Collection | Page::Likes),
                     collapsed,
+                    if app.config.hide_nav_nonmusic {
+                        242.0
+                    } else {
+                        290.0
+                    },
+                    cx,
                     cx.listener(|this, _, _, cx| {
                         this.navigate(Page::Collection);
                         cx.notify();
@@ -429,12 +443,15 @@ pub fn render_sidebar(
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn nav_item(
     id: &'static str,
     label: &'static str,
     icon_name: &'static str,
     active: bool,
     collapsed: bool,
+    tooltip_y: f32,
+    cx: &mut Context<YandexMusicApp>,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     div()
@@ -451,6 +468,15 @@ fn nav_item(
         .when(!collapsed, |el| el.justify_start())
         .gap(px(12.0))
         .hover(|s| s.bg(theme::surface_hover()))
+        .on_hover(cx.listener(move |this, hovered, _, cx| {
+            if *hovered && this.sidebar_collapsed {
+                this.sidebar_tooltip = Some((label, tooltip_y));
+                cx.notify();
+            } else if this.sidebar_tooltip.is_some_and(|(l, _)| l == label) {
+                this.sidebar_tooltip = None;
+                cx.notify();
+            }
+        }))
         .cursor_pointer()
         .on_click(on_click)
         .child(icon(

@@ -50,6 +50,23 @@ impl Tray {
         #[cfg(not(windows))]
         let _ = prevent;
     }
+
+    /// Свернуть главное окно в системный трей (`SW_HIDE`), не останавливая воспроизведение.
+    pub fn hide_main_window(&self) {
+        #[cfg(windows)]
+        unsafe {
+            win::hide_main_window();
+        }
+    }
+
+    /// Показать главное окно из трея и вернуть ему фокус.
+    #[allow(dead_code)]
+    pub fn show_main_window(&self) {
+        #[cfg(windows)]
+        unsafe {
+            win::focus_main_window();
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -57,6 +74,7 @@ mod win {
     use std::cell::RefCell;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -66,11 +84,12 @@ mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetWindowThreadProcessId,
-        IDI_APPLICATION, IsWindowVisible, LoadIconW, MF_SEPARATOR, MF_STRING, MSG,
-        PostMessageW, PostQuitMessage, RegisterClassW, SW_RESTORE, SetForegroundWindow, ShowWindow,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, TranslateMessage,
-        WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        DispatchMessageW, EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetMessageW,
+        GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IDI_APPLICATION, LoadIconW,
+        MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE,
+        SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_RETURNCMD, TrackPopupMenu, TranslateMessage, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+        WM_RBUTTONUP, WNDCLASSW,
     };
     use yamusic_core::player::{Cmd, Player};
 
@@ -82,6 +101,8 @@ mod win {
     const CMD_PREV: u32 = 1003;
     const CMD_SHOW: u32 = 1004;
     const CMD_EXIT: u32 = 1005;
+
+    static MAIN_HWND: AtomicUsize = AtomicUsize::new(0);
 
     thread_local! {
         static PLAYER: RefCell<Option<Player>> = const { RefCell::new(None) };
@@ -102,22 +123,56 @@ mod win {
     unsafe extern "system" fn enum_find_main(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == std::process::id() && IsWindowVisible(hwnd) != 0 {
-            let out = lparam as *mut HWND;
-            if !out.is_null() {
-                *out = hwnd;
-            }
-            return 0;
+        if pid != std::process::id() {
+            return 1;
         }
-        1
+        // Пропускаем дочерние окна и само служебное окно трея (иначе SW_HIDE сделает окно невидимым для IsWindowVisible!).
+        if !GetWindow(hwnd, GW_OWNER).is_null() || GetWindowTextLengthW(hwnd) == 0 {
+            return 1;
+        }
+        let mut cls = [0u16; 64];
+        let len = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
+        let name = String::from_utf16_lossy(&cls[..len.max(0) as usize]);
+        if name == "YmGpuiTrayWindow" || name.starts_with("MSCTFIME") || name == "IME" {
+            return 1;
+        }
+        let out = lparam as *mut HWND;
+        if !out.is_null() {
+            *out = hwnd;
+        }
+        0
     }
 
-    unsafe fn focus_main_window() {
+    unsafe fn find_main_window() -> HWND {
+        let cached = MAIN_HWND.load(Ordering::Acquire) as HWND;
+        if !cached.is_null() {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(cached, &mut pid);
+            if pid == std::process::id() {
+                return cached;
+            }
+        }
         let mut found: HWND = std::ptr::null_mut();
         EnumWindows(Some(enum_find_main), (&mut found as *mut HWND) as LPARAM);
         if !found.is_null() {
-            ShowWindow(found, SW_RESTORE);
-            SetForegroundWindow(found);
+            MAIN_HWND.store(found as usize, Ordering::Release);
+        }
+        found
+    }
+
+    pub unsafe fn hide_main_window() {
+        let hwnd = find_main_window();
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+
+    pub unsafe fn focus_main_window() {
+        let hwnd = find_main_window();
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
         }
     }
 
@@ -257,7 +312,14 @@ mod win {
             nid.uID = 1;
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY;
-            nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+            // Загружаем встроенную иконку приложения (assets/app.ico, ресурс #1 из build.rs)
+            #[allow(clippy::manual_dangling_ptr)]
+            let app_icon = LoadIconW(hinst, 1usize as *const u16);
+            nid.hIcon = if !app_icon.is_null() {
+                app_icon
+            } else {
+                LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
+            };
             fill_tip(&mut nid.szTip, "Яндекс Музыка 5.84.1");
             Shell_NotifyIconW(NIM_ADD, &nid);
 

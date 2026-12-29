@@ -32,6 +32,7 @@ pub fn last_menu_was_row() -> bool {
 pub enum TrackMenuSubmenu {
     Playlists,
     Share,
+    Artists,
 }
 
 /// Контекстное меню трека, заякоренное над кнопкой `...` в плеер-баре (плавный fade + slide 6px).
@@ -97,7 +98,7 @@ pub fn render_row_track_menu(
 
     if let Some(b) = fs_anchor {
         let menu_x = f32::from(b.origin.x + b.size.width) + 8.0;
-        let menu_y = (f32::from(b.origin.y) - 290.0).max(40.0);
+        let menu_y = (f32::from(b.origin.y) - 420.0).max(40.0);
         return div()
             .id("row-track-menu-backdrop")
             .absolute()
@@ -169,15 +170,18 @@ pub fn render_track_menu_card(
         yamusic_core::data::save::Naming::Plain,
     );
     let album_id = trk.album_id.clone();
-    let artist_id = trk.artist_list.first().map(|a| a.id.clone());
+    let multi_artists = trk.artist_list.len() > 1;
+    let first_artist_id = trk.artist_list.first().map(|a| a.id.clone());
     let submenu = app.track_menu_submenu;
 
     let trk_like = trk.clone();
     let trk_trailer = trk.clone();
     let trk_wave = trk.clone();
     let trk_dl = trk.clone();
-    let trk_dl_file = trk.clone();
+    let trk_next = trk.clone();
+    let trk_last = trk.clone();
     let trk_dislike = trk.clone();
+    let trk_lyrics = trk.clone();
     let trk_info = trk.clone();
 
     let shadow = vec![BoxShadow {
@@ -194,7 +198,7 @@ pub fn render_track_menu_card(
         .child(
             div()
                 .id(SharedString::from(format!("{prefix}-menu-card")))
-                .w(px(256.0))
+                .w(px(268.0))
                 .py(px(8.0))
                 .rounded(px(16.0))
                 .bg(c(theme::BG_POPOVER))
@@ -295,17 +299,20 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 5. Скачать в файл
+                // 5. Играть следующим
                 .child(menu_item(
-                    SharedString::from(format!("{prefix}-download-file")),
-                    "download_xxs",
+                    SharedString::from(format!("{prefix}-play-next")),
+                    "playNext_xxs",
                     c(0xe6e6e6),
-                    "Скачать в файл",
+                    "Играть следующим",
                     false,
                     false,
                     cx.listener(move |this, _, _, cx| {
                         this.close_track_menus();
-                        this.download_track(trk_dl_file.clone());
+                        this.player.send(Cmd::Enqueue {
+                            tracks: vec![trk_next.clone()],
+                            next: true,
+                        });
                         cx.notify();
                     }),
                     cx.listener(|this, hovered: &bool, _, cx| {
@@ -315,7 +322,30 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 6. Не нравится
+                // 6. Добавить в конец очереди
+                .child(menu_item(
+                    SharedString::from(format!("{prefix}-play-last")),
+                    "playLast_xxs",
+                    c(0xe6e6e6),
+                    "Добавить в конец очереди",
+                    false,
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.close_track_menus();
+                        this.player.send(Cmd::Enqueue {
+                            tracks: vec![trk_last.clone()],
+                            next: false,
+                        });
+                        cx.notify();
+                    }),
+                    cx.listener(|this, hovered: &bool, _, cx| {
+                        if *hovered && this.track_menu_submenu.is_some() {
+                            this.track_menu_submenu = None;
+                            cx.notify();
+                        }
+                    }),
+                ))
+                // 7. Не нравится
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-dislike")),
                     if is_disliked {
@@ -344,7 +374,7 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 7. Добавить в плейлист ▸
+                // 8. Добавить в плейлист ▸
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-add-playlist")),
                     "addToPlaylist_xxs",
@@ -367,7 +397,26 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 8. Поделиться ▸
+                // 9. Показать текст песни
+                .child(menu_item(
+                    SharedString::from(format!("{prefix}-lyrics")),
+                    "lyrics_xxs",
+                    c(0xe6e6e6),
+                    "Показать текст песни",
+                    false,
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.open_lyrics_for_track(&trk_lyrics);
+                        cx.notify();
+                    }),
+                    cx.listener(|this, hovered: &bool, _, cx| {
+                        if *hovered && this.track_menu_submenu.is_some() {
+                            this.track_menu_submenu = None;
+                            cx.notify();
+                        }
+                    }),
+                ))
+                // 10. Поделиться ▸
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-share")),
                     "share_xxs",
@@ -386,7 +435,7 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 9. Перейти к альбому
+                // 11. Перейти к альбому
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-album")),
                     "album_xxs",
@@ -412,33 +461,47 @@ pub fn render_track_menu_card(
                         }
                     }),
                 ))
-                // 10. Перейти к исполнителю
+                // 12. Перейти к исполнителю / исполнителям ▸
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-artist")),
                     "artist_xxs",
-                    if artist_id.is_some() {
+                    if first_artist_id.is_some() {
                         c(0xe6e6e6)
                     } else {
                         c(0x4d4d4d)
                     },
-                    "Перейти к исполнителю",
-                    false,
-                    artist_id.is_none(),
+                    if multi_artists {
+                        "Перейти к исполнителям"
+                    } else {
+                        "Перейти к исполнителю"
+                    },
+                    multi_artists,
+                    first_artist_id.is_none(),
                     cx.listener(move |this, _, _, cx| {
-                        if let Some(id) = artist_id.clone() {
+                        if multi_artists {
+                            this.track_menu_submenu = Some(TrackMenuSubmenu::Artists);
+                            cx.notify();
+                        } else if let Some(id) = first_artist_id.clone() {
                             this.close_track_menus();
                             this.navigate(Page::Artist { id });
                             cx.notify();
                         }
                     }),
-                    cx.listener(|this, hovered: &bool, _, cx| {
-                        if *hovered && this.track_menu_submenu.is_some() {
-                            this.track_menu_submenu = None;
-                            cx.notify();
+                    cx.listener(move |this, hovered: &bool, _, cx| {
+                        if *hovered {
+                            if multi_artists {
+                                if this.track_menu_submenu != Some(TrackMenuSubmenu::Artists) {
+                                    this.track_menu_submenu = Some(TrackMenuSubmenu::Artists);
+                                    cx.notify();
+                                }
+                            } else if this.track_menu_submenu.is_some() {
+                                this.track_menu_submenu = None;
+                                cx.notify();
+                            }
                         }
                     }),
                 ))
-                // 11. О треке
+                // 13. О треке
                 .child(menu_item(
                     SharedString::from(format!("{prefix}-info")),
                     "info_xxs",
@@ -456,15 +519,47 @@ pub fn render_track_menu_card(
                             cx.notify();
                         }
                     }),
+                ))
+                // 14. Сообщить о проблеме
+                .child(menu_item(
+                    SharedString::from(format!("{prefix}-report")),
+                    "flag_xxs",
+                    c(0xe6e6e6),
+                    "Сообщить о проблеме",
+                    false,
+                    false,
+                    cx.listener(|this, _, _, cx| {
+                        this.close_track_menus();
+                        this.open_external_url(
+                            "https://yandex.ru/support/music/troubleshooting.html",
+                        );
+                        cx.notify();
+                    }),
+                    cx.listener(|this, hovered: &bool, _, cx| {
+                        if *hovered && this.track_menu_submenu.is_some() {
+                            this.track_menu_submenu = None;
+                            cx.notify();
+                        }
+                    }),
                 )),
         )
         // Подменю «Добавить в плейлист»
         .when(submenu == Some(TrackMenuSubmenu::Playlists), |el| {
-            el.child(render_playlists_submenu(app, trk.clone(), prefix, shadow.clone(), cx))
+            el.child(render_playlists_submenu(
+                app,
+                trk.clone(),
+                prefix,
+                shadow.clone(),
+                cx,
+            ))
         })
         // Подменю «Поделиться»
         .when(submenu == Some(TrackMenuSubmenu::Share), |el| {
-            el.child(render_share_submenu(trk.clone(), prefix, shadow, cx))
+            el.child(render_share_submenu(trk.clone(), prefix, shadow.clone(), cx))
+        })
+        // Подменю «Перейти к исполнителям»
+        .when(submenu == Some(TrackMenuSubmenu::Artists), |el| {
+            el.child(render_artists_submenu(trk, prefix, shadow, cx))
         })
         .into_any_element()
 }
@@ -530,8 +625,8 @@ fn render_playlists_submenu(
     div()
         .id(SharedString::from(format!("{prefix}-sub-playlists")))
         .absolute()
-        .left(px(260.0))
-        .top(px(200.0))
+        .left(px(272.0))
+        .top(px(240.0))
         .w(px(220.0))
         .max_h(px(320.0))
         .py(px(8.0))
@@ -615,8 +710,8 @@ fn render_share_submenu(
     div()
         .id(SharedString::from(format!("{prefix}-sub-share")))
         .absolute()
-        .left(px(260.0))
-        .top(px(280.0))
+        .left(px(272.0))
+        .top(px(340.0))
         .w(px(220.0))
         .py(px(8.0))
         .rounded(px(16.0))
@@ -680,4 +775,57 @@ fn render_share_submenu(
                         .child("Код для вставки"),
                 ),
         )
+}
+
+fn render_artists_submenu(
+    trk: Track,
+    prefix: &'static str,
+    shadow: Vec<BoxShadow>,
+    cx: &mut Context<YandexMusicApp>,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("{prefix}-sub-artists")))
+        .absolute()
+        .left(px(272.0))
+        .top(px(410.0))
+        .w(px(220.0))
+        .max_h(px(260.0))
+        .py(px(8.0))
+        .rounded(px(16.0))
+        .bg(c(theme::BG_POPOVER))
+        .border_1()
+        .border_color(ca(0xffffff, 0x0f))
+        .shadow(shadow)
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .children(trk.artist_list.into_iter().enumerate().map(|(i, art)| {
+            let aid = art.id;
+            let name = art.name;
+            div()
+                .id((SharedString::from(format!("{prefix}-sub-art")), i))
+                .h(px(40.0))
+                .px(px(16.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(ca(0xffffff, 0x14)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.close_track_menus();
+                    this.navigate(Page::Artist { id: aid.clone() });
+                    cx.notify();
+                }))
+                .child(icon("artist_xxs", 18.0, ca(0xffffff, 0x99)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(14.0))
+                        .text_color(c(0xe6e6e6))
+                        .truncate()
+                        .child(name),
+                )
+        }))
 }

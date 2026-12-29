@@ -5,7 +5,7 @@ SetCompressor /SOLID lzma
 
 !define APP_NAME "Яндекс Музыка (GPUI)"
 !define APP_ID "ym-gpui"
-!define APP_VERSION "0.1.0"
+!define APP_VERSION "0.2.0"
 !define APP_PUBLISHER "oskarlolpo"
 !define APP_URL "https://github.com/oskarlolpo/ym-gpui"
 !define APP_EXE "ym-gpui.exe"

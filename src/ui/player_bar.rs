@@ -37,7 +37,7 @@ pub fn render_player_bar(
     };
 
     let ms = &app.mod_settings;
-    let (bar_bg, progress_bg) = if ms.disable_per_track_colors {
+    let (target_bar_bg, progress_bg) = if ms.disable_per_track_colors {
         theme::player_bar_tint(None)
     } else {
         let rgb = track.and_then(|t| {
@@ -56,6 +56,16 @@ pub fn render_player_bar(
             })
         });
         theme::player_bar_tint(rgb)
+    };
+    let bar_bg = if app.anim_player_bg_init {
+        gpui::Rgba {
+            r: (app.anim_player_bg[0] / 255.0).clamp(0.0, 1.0),
+            g: (app.anim_player_bg[1] / 255.0).clamp(0.0, 1.0),
+            b: (app.anim_player_bg[2] / 255.0).clamp(0.0, 1.0),
+            a: 1.0,
+        }
+    } else {
+        target_bar_bg
     };
 
     let is_liked = track.is_some_and(|t| app.player.is_liked(&t.id));

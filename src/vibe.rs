@@ -1284,6 +1284,17 @@ impl Vibe {
 }
 
 fn run(rx: Receiver<Msg>, mut cfg: ModSettings, slot: Arc<SharedSlot>, wake_ui: impl Fn()) {
+    #[cfg(windows)]
+    unsafe {
+        // Анимация волны всегда уступает CPU аудиопотоку под нагрузкой.
+        const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+        extern "system" {
+            fn GetCurrentThread() -> isize;
+            fn SetThreadPriority(h_thread: isize, n_priority: i32) -> i32;
+        }
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+
     let mut rng = Rng::new();
     let mut collection_hue = 10.0f64;
     let mut state = State::new(collection_hue, &mut rng);

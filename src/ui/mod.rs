@@ -138,6 +138,9 @@ pub fn render_page_content(
         Page::Playlist { .. } => pages::render_playlist(app, cx).into_any_element(),
         Page::Album { .. } => pages::render_album(app, cx).into_any_element(),
         Page::Artist { .. } => pages::render_artist(app, cx).into_any_element(),
+        Page::ArtistFamiliar { id, name } => {
+            pages::render_artist_familiar(app, id, name, cx).into_any_element()
+        }
         Page::History => pages::render_history(app, cx).into_any_element(),
         Page::Settings => settings::render_settings(app, cx).into_any_element(),
     };
@@ -650,6 +653,38 @@ pub fn track_row(
         app,
         id_prefix,
         index,
+        index,
+        None,
+        true,
+        track,
+        list_kind,
+        list_id,
+        list_title,
+        all_tracks,
+        cx,
+    )
+}
+
+/// Строка трека с отдельным уникальным `id_key` (для группированных списков вроде «История»,
+/// где GPUI ElementId должен быть уникален между группами, а `track_index` — реальный индекс в `all_tracks`).
+#[allow(clippy::too_many_arguments)]
+pub fn track_row_with_id(
+    app: &YandexMusicApp,
+    id_prefix: &'static str,
+    id_key: usize,
+    track_index: usize,
+    track: &Track,
+    list_kind: ListKind,
+    list_id: String,
+    list_title: String,
+    all_tracks: std::sync::Arc<Vec<Track>>,
+    cx: &mut Context<YandexMusicApp>,
+) -> AnyElement {
+    track_row_inner(
+        app,
+        id_prefix,
+        id_key,
+        track_index,
         None,
         true,
         track,
@@ -679,6 +714,7 @@ pub fn track_row_lazy(
     track_row_inner(
         app,
         id_prefix,
+        index,
         index,
         None,
         fetch_cover,
@@ -710,6 +746,7 @@ pub fn track_row_numbered(
         app,
         id_prefix,
         index,
+        index,
         Some(track_number),
         false,
         track,
@@ -725,7 +762,8 @@ pub fn track_row_numbered(
 fn track_row_inner(
     app: &YandexMusicApp,
     id_prefix: &'static str,
-    index: usize,
+    id_key: usize,
+    track_index: usize,
     track_number: Option<usize>,
     fetch_cover: bool,
     track: &Track,
@@ -745,11 +783,11 @@ fn track_row_inner(
     let cover_url = track.cover_url(100);
     let track_for_like = track.clone();
 
-    let row_key = format!("{id_prefix}-{index}");
+    let row_key = format!("{id_prefix}-{id_key}");
     let row_hovered = app.hovered_track_row.as_deref() == Some(row_key.as_str());
     let row_key_hover = row_key.clone();
     div()
-        .id((id_prefix, index))
+        .id((id_prefix, id_key))
         .h(px(56.0))
         .w_full()
         .px(px(8.0))
@@ -778,7 +816,7 @@ fn track_row_inner(
                     list_id.clone(),
                     list_title.clone(),
                     (*all_tracks).clone(),
-                    index,
+                    track_index,
                 );
             }
             cx.notify();
@@ -939,7 +977,7 @@ fn track_row_inner(
                                     div()
                                         .id((
                                             SharedString::from(format!(
-                                                "{id_prefix}-art-{index}-{ai}"
+                                                "{id_prefix}-art-{id_key}-{ai}"
                                             )),
                                             ai,
                                         ))
@@ -969,7 +1007,7 @@ fn track_row_inner(
         // Сердечко в стиле 5.84.1 (нейтрально-серое заполненное, как на скриншоте Коллекции)
         .child(
             div()
-                .id((SharedString::from(format!("{id_prefix}-like")), index))
+                .id((SharedString::from(format!("{id_prefix}-like")), id_key))
                 .size(px(32.0))
                 .rounded(px(16.0))
                 .flex()
@@ -1000,7 +1038,7 @@ fn track_row_inner(
             let trk_menu = track.clone();
             el.child(
                 div()
-                    .id((SharedString::from(format!("{id_prefix}-more")), index))
+                    .id((SharedString::from(format!("{id_prefix}-more")), id_key))
                     .size(px(30.0))
                     .rounded(px(15.0))
                     .flex()

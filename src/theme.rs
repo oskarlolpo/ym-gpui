@@ -19,6 +19,7 @@ pub const YELLOW_HOVER: u32 = 0xffd966;
 #[allow(dead_code)]
 pub const YELLOW_PRESSED: u32 = 0xfff2cc;
 pub const LOGO_RED: u32 = 0xd93025;
+#[allow(dead_code)]
 pub const LOGO_YELLOW: u32 = 0xfed42b;
 
 // Текст (--ym-controls-color-primary-text-*)

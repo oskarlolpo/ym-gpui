@@ -176,10 +176,17 @@ pub fn render_titlebar(
                         .justify_center()
                         .hover(|s| s.bg(c(0xf23f42)))
                         .cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, _| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.config.save();
-                            this.player.leave();
-                            window.remove_window();
+                            if this.mod_settings.minimize_to_tray_on_close {
+                                // Сворачиваем в системный трей, не прерывая музыку и глуша рендер волны
+                                this.vibe.send(crate::vibe::Msg::Focus(false));
+                                this.tray.hide_main_window();
+                            } else {
+                                this.player.leave();
+                                window.remove_window();
+                                cx.quit();
+                            }
                         }))
                         .child(
                             canvas(

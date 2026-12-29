@@ -171,33 +171,54 @@ fn render_lyrics_body(app: &YandexMusicApp) -> impl IntoElement {
         })
 }
 
-/// Модальное окно настройки «Моей волны» (По характеру / Под настроение / По языку).
+/// Модальное окно / поповер настройки «Моей волны» 5.84.1 (`VibeSettings_popover__VKqUc`,
+/// `max-width: 25.625rem` = `410px`, `.VibeSettings_root__ufZlV`, `.RestrictionButton_button__eLMkU`).
 pub fn render_wave_settings_modal(
     app: &YandexMusicApp,
     cx: &mut Context<YandexMusicApp>,
 ) -> impl IntoElement {
+    let has_selection = !app.selected_wave_seeds.is_empty();
+    let selected_count = app.selected_wave_seeds.len();
+
     div()
         .id("wave-settings-backdrop")
         .absolute()
         .inset_0()
         .occlude()
-        .bg(ca(0x000000, 0xb8))
+        .bg(ca(0x000000, 0xa8))
         .flex()
         .items_center()
         .justify_center()
         .p(px(24.0))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.wave_settings_open = false;
+            cx.notify();
+        }))
         .child(
             div()
-                .w(px(560.0))
-                .max_h(px(520.0))
-                .p(px(22.0))
+                .id("wave-settings-popover")
+                .w(px(410.0))
+                .max_w_full()
+                .max_h(px(660.0))
+                .p(px(18.0))
                 .rounded(theme::radius_xl())
                 .bg(c(theme::BG_POPOVER))
                 .border_1()
-                .border_color(theme::border_medium())
+                .border_color(theme::border_popover())
+                .shadow(vec![gpui::BoxShadow {
+                    color: ca(0x000000, 0xaa).into(),
+                    offset: point(px(0.0), px(12.0)),
+                    blur_radius: px(32.0),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }])
                 .flex()
                 .flex_col()
-                .gap(px(16.0))
+                .gap(px(18.0))
+                .on_click(|_, _, cx| {
+                    cx.stop_propagation();
+                })
+                // `.VibeSettings_header__OAWe2`
                 .child(
                     div()
                         .flex()
@@ -206,46 +227,135 @@ pub fn render_wave_settings_modal(
                         .justify_between()
                         .child(
                             div()
-                                .font_family(theme::FONT_HEADLINE)
-                                .text_size(px(20.0))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(c(theme::TEXT_WHITE))
-                                .child("Настройка Моей волны"),
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .font_family(theme::FONT_HEADLINE)
+                                        .text_size(px(20.0))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(c(theme::TEXT_WHITE))
+                                        .child("Настройка волны"),
+                                )
+                                .when(has_selection, |el| {
+                                    el.child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(c(theme::YELLOW))
+                                            .child(format!(
+                                                "Активно фильтров: {selected_count}"
+                                            )),
+                                    )
+                                }),
                         )
+                        // `.VibeSettings_actions__ckbMt`
                         .child(
                             div()
-                                .id("close-wave-modal")
-                                .size(px(28.0))
-                                .rounded(px(14.0))
                                 .flex()
+                                .flex_row()
                                 .items_center()
-                                .justify_center()
-                                .hover(|s| s.bg(theme::surface_hover()))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.wave_settings_open = false;
-                                    cx.notify();
-                                }))
-                                .child(icon("close_xxs", 14.0, c(theme::TEXT_SECONDARY))),
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .id("wave-reset-btn")
+                                        .h(px(32.0))
+                                        .px(px(10.0))
+                                        .rounded(theme::radius_pill())
+                                        .bg(if has_selection {
+                                            ca(0xffffff, 0x10)
+                                        } else {
+                                            ca(0xffffff, 0x05)
+                                        })
+                                        .when(has_selection, |el| {
+                                            el.hover(|s| s.bg(ca(0xffffff, 0x1c)))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.selected_wave_seeds.clear();
+                                                    this.player.send(Cmd::TuneWave(Vec::new()));
+                                                    cx.notify();
+                                                }))
+                                        })
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(5.0))
+                                        .child(icon(
+                                            "reset_xxs",
+                                            14.0,
+                                            if has_selection {
+                                                c(theme::TEXT_WHITE)
+                                            } else {
+                                                ca(0xffffff, 0x38)
+                                            },
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(if has_selection {
+                                                    c(theme::TEXT_WHITE)
+                                                } else {
+                                                    ca(0xffffff, 0x38)
+                                                })
+                                                .child("Сброс"),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("close-wave-modal")
+                                        .size(px(32.0))
+                                        .rounded(theme::radius_pill())
+                                        .bg(ca(0xffffff, 0x0a))
+                                        .hover(|s| s.bg(ca(0xffffff, 0x1c)))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.wave_settings_open = false;
+                                            cx.notify();
+                                        }))
+                                        .child(icon("close_xxs", 14.0, c(theme::TEXT_PRIMARY))),
+                                ),
                         ),
                 )
+                // `.VibeRestrictions_root__efJez`
                 .child(
                     div()
                         .id("wave-groups-scroll")
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .restrict_scroll_to_axis()
                         .flex()
                         .flex_col()
-                        .gap(px(14.0))
+                        .gap(px(20.0))
+                        .when(app.wave_groups.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .py(px(24.0))
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(icon("filter_xs", 24.0, c(theme::TEXT_MUTED)))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .text_color(c(theme::TEXT_SECONDARY))
+                                            .child("Параметры волны ещё загружаются..."),
+                                    ),
+                            )
+                        })
                         .children(app.wave_groups.iter().enumerate().map(|(gi, grp)| {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(8.0))
+                                .gap(px(10.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(13.5))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(c(theme::TEXT_SECONDARY))
                                         .child(grp.name.clone()),
@@ -269,28 +379,45 @@ pub fn render_wave_settings_modal(
                                                 app.selected_wave_seeds.contains(&seed)
                                             };
 
+                                            // `.RestrictionButton_button__eLMkU` / `button_selected`:
+                                            // яркий жёлтый контур — только для активного фильтра; «Любое» по умолчанию спокойное
+                                            let is_custom_active = active && !is_any;
                                             div()
                                                 .id(("wopt", gi * 100 + oi))
-                                                .px(px(14.0))
-                                                .py(px(7.0))
-                                                .rounded(px(99.0))
-                                                .bg(if active {
-                                                    c(theme::TEXT_WHITE)
+                                                .px(px(16.0))
+                                                .py(px(9.0))
+                                                .rounded(theme::radius_pill())
+                                                .border_2()
+                                                .border_color(if is_custom_active {
+                                                    c(theme::YELLOW)
+                                                } else if active {
+                                                    ca(0xffffff, 0x45)
                                                 } else {
-                                                    theme::surface_hover()
+                                                    ca(0x000000, 0x00)
+                                                })
+                                                .bg(if is_custom_active {
+                                                    ca(theme::YELLOW, 0x1a)
+                                                } else if active {
+                                                    ca(0xffffff, 0x14)
+                                                } else {
+                                                    ca(0xffffff, 0x0a)
                                                 })
                                                 .hover(|s| {
-                                                    if active {
-                                                        s.bg(c(0xe6e6e6))
+                                                    if is_custom_active {
+                                                        s.bg(ca(theme::YELLOW, 0x28))
                                                     } else {
-                                                        s.bg(theme::surface_active())
+                                                        s.bg(ca(0xffffff, 0x1c))
                                                     }
                                                 })
                                                 .cursor_pointer()
-                                                .text_size(px(13.0))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_size(px(13.5))
+                                                .font_weight(if active {
+                                                    gpui::FontWeight::SEMIBOLD
+                                                } else {
+                                                    gpui::FontWeight::MEDIUM
+                                                })
                                                 .text_color(if active {
-                                                    c(0x000000)
+                                                    c(theme::TEXT_WHITE)
                                                 } else {
                                                     c(theme::TEXT_PRIMARY)
                                                 })
@@ -300,58 +427,14 @@ pub fn render_wave_settings_modal(
                                                     if !is_any && !seed.is_empty() {
                                                         this.selected_wave_seeds.push(seed.clone());
                                                     }
+                                                    let seeds = this.selected_wave_seeds.clone();
+                                                    this.player.send(Cmd::TuneWave(seeds));
                                                     cx.notify();
                                                 }))
                                                 .child(opt.name.clone())
                                         })),
                                 )
                         })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_end()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .id("wave-reset-btn")
-                                .px(px(16.0))
-                                .py(px(9.0))
-                                .rounded(px(99.0))
-                                .bg(theme::surface_hover())
-                                .hover(|s| s.bg(theme::surface_active()))
-                                .cursor_pointer()
-                                .text_size(px(13.5))
-                                .text_color(c(theme::TEXT_PRIMARY))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.selected_wave_seeds.clear();
-                                    this.player.send(Cmd::TuneWave(Vec::new()));
-                                    this.wave_settings_open = false;
-                                    cx.notify();
-                                }))
-                                .child("Сбросить"),
-                        )
-                        .child(
-                            div()
-                                .id("wave-apply-btn")
-                                .px(px(20.0))
-                                .py(px(9.0))
-                                .rounded(px(99.0))
-                                .bg(c(theme::TEXT_WHITE))
-                                .hover(|s| s.bg(c(0xe6e6e6)))
-                                .cursor_pointer()
-                                .text_size(px(13.5))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(c(0x000000))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let seeds = this.selected_wave_seeds.clone();
-                                    this.player.send(Cmd::TuneWave(seeds));
-                                    this.wave_settings_open = false;
-                                    cx.notify();
-                                }))
-                                .child("Применить"),
-                        ),
                 ),
         )
 }

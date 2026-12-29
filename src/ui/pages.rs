@@ -8,12 +8,12 @@ use crate::ui::{
     back_circle_btn, card_tile, cover_box, icon, mix_card_tile, nav_history_arrows, page_header,
     pill_tab, sample_cover_tint, section_header, section_header_with_arrows, shelf,
     subpage_header, track_columns_shelf, track_row, track_row_lazy, track_row_numbered,
-    wide_cover_box,
+    track_row_with_id, wide_cover_box,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, linear_color_stop, linear_gradient, px,
+    StatefulInteractiveElement, Styled, div, linear_color_stop, linear_gradient, point, px,
 };
 use yamusic_core::api::history::Kind as HistoryKind;
 use yamusic_core::api::landing::LCard;
@@ -41,31 +41,23 @@ pub fn render_login(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                 .flex()
                 .flex_col()
                 .gap(px(18.0))
-                // Шапка логотипа
+                // Шапка логотипа (классическая 1-контурная звезда 5.84.1)
                 .child(
                     div()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(12.0))
-                        .child(
-                            div()
-                                .size(px(40.0))
-                                .rounded(px(20.0))
-                                .bg(c(theme::LOGO_YELLOW))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon("note_s", 22.0, c(0x000000))),
-                        )
+                        .gap(px(14.0))
+                        .child(icon("musicLogo", 42.0, c(theme::LOGO_RED)))
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
+                                .gap(px(1.0))
                                 .child(
                                     div()
                                         .font_family(theme::FONT_HEADLINE)
-                                        .text_size(px(22.0))
+                                        .text_size(px(24.0))
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .text_color(c(theme::TEXT_WHITE))
                                         .child("Яндекс Музыка"),
@@ -170,13 +162,24 @@ pub fn render_login(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> i
                                             .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .text_color(c(0x000000))
-                                            .on_click(|_, _, _| {
-                                                let _ = std::process::Command::new("cmd")
-                                                    .args(["/C", "start", "", "https://ya.ru/device"])
-                                                    .spawn();
-                                            })
+                                            .on_click(cx.listener(|this, _, _, _| {
+                                                this.open_external_url("https://ya.ru/device");
+                                            }))
                                             .child("Открыть ya.ru/device"),
                                     ),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-cancel-device-auth")
+                                    .text_size(px(12.0))
+                                    .text_color(c(theme::TEXT_MUTED))
+                                    .hover(|s| s.text_color(c(theme::TEXT_SECONDARY)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.auth_flow = AuthFlow::Idle;
+                                        cx.notify();
+                                    }))
+                                    .child("Отменить вход по коду"),
                             )
                             .into_any_element()
                     }
@@ -1192,6 +1195,8 @@ fn concert_tile(
         .flex()
         .flex_col()
         .gap(px(8.0))
+        .rounded(px(12.0))
+        .hover(|s| s.opacity(0.92))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.open_target(&target);
             cx.notify();
@@ -1207,50 +1212,79 @@ fn concert_tile(
                     px(12.0),
                     Ask::Shown,
                 ))
+                // `.ConcertCard_date__ECoa3`
                 .when_some(card.date.as_ref(), |el, (month, day, weekday)| {
                     el.child(
                         div()
                             .absolute()
                             .top(px(12.0))
                             .left(px(12.0))
-                            .px(px(11.0))
+                            .w(px(54.0))
                             .py(px(6.0))
                             .rounded(px(10.0))
                             .bg(c(theme::YELLOW))
+                            .shadow(vec![gpui::BoxShadow {
+                                color: ca(0x000000, 0x55).into(),
+                                offset: point(px(0.0), px(2.0)),
+                                blur_radius: px(10.0),
+                                spread_radius: px(0.0),
+                                inset: false,
+                            }])
                             .flex()
                             .flex_col()
                             .items_center()
+                            .gap(px(1.0))
                             .text_color(c(0x000000))
-                            .child(div().text_size(px(11.0)).child(month.to_uppercase()))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .line_height(px(12.0))
+                                    .child(month.to_uppercase()),
+                            )
                             .child(
                                 div()
                                     .font_family(theme::FONT_HEADLINE)
-                                    .text_size(px(24.0))
+                                    .text_size(px(22.0))
                                     .font_weight(gpui::FontWeight::BOLD)
+                                    .line_height(px(22.0))
                                     .child(day.clone()),
                             )
-                            .child(div().text_size(px(11.0)).child(weekday.clone())),
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .line_height(px(12.0))
+                                    .child(weekday.clone()),
+                            ),
                     )
                 }),
         )
+        // `.ConcertCardWithImage_meta__mhsYf`
         .child(
             div()
-                .text_size(px(15.5))
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(c(theme::TEXT_WHITE))
-                .truncate()
-                .child(card.title.clone()),
-        )
-        .child(
-            div()
-                .text_size(px(13.0))
-                .text_color(c(theme::TEXT_SECONDARY))
-                .truncate()
-                .child(if card.sub2.is_empty() {
-                    card.subtitle.clone()
-                } else {
-                    format!("{} • {}", card.subtitle, card.sub2)
-                }),
+                .min_h(px(44.0))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(15.5))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(c(theme::TEXT_WHITE))
+                        .truncate()
+                        .child(card.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(c(theme::TEXT_SECONDARY))
+                        .truncate()
+                        .child(if card.sub2.is_empty() {
+                            card.subtitle.clone()
+                        } else {
+                            format!("{} · {}", card.subtitle, card.sub2)
+                        }),
+                ),
         )
         .into_any_element()
 }
@@ -1299,33 +1333,63 @@ pub fn render_concerts(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -
                 ));
             }
         }
-        _ => {
-            // Скелетоны как в оригинале, пока грузится лента
+        _ if app.concerts_loading => {
+            // Скелетоны `.ConcertCardWithImage_shimmer*` только во время загрузки
             sections.push(section(
                 "Топ для вас",
                 div()
                     .flex()
                     .flex_row()
-                    .gap(px(14.0))
+                    .gap(px(16.0))
                     .children((0..3).map(|_| {
                         div()
+                            .w(px(270.0))
+                            .flex_none()
                             .flex()
                             .flex_col()
                             .gap(px(10.0))
-                            .child(div().w(px(250.0)).h(px(290.0)).rounded(px(12.0)).bg(c(0x1a1a1a)))
-                            .child(div().w(px(180.0)).h(px(14.0)).rounded(px(7.0)).bg(c(0x1a1a1a)))
+                            .child(div().w(px(270.0)).h(px(310.0)).rounded(px(12.0)).bg(c(0x1f1f1f)))
+                            .child(div().w(px(190.0)).h(px(15.0)).rounded(px(7.0)).bg(c(0x1f1f1f)))
+                            .child(div().w(px(140.0)).h(px(12.0)).rounded(px(6.0)).bg(c(0x1a1a1a)))
                     }))
                     .into_any_element(),
             ));
-            if !app.concerts_loading {
-                sections.push(
-                    div()
-                        .text_size(px(14.0))
-                        .text_color(c(theme::TEXT_SECONDARY))
-                        .child("Концертов поблизости не найдено")
-                        .into_any_element(),
-                );
-            }
+        }
+        _ => {
+            sections.push(
+                div()
+                    .py(px(48.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(icon("ticket_m", 34.0, c(theme::TEXT_MUTED)))
+                    .child(
+                        div()
+                            .text_size(px(14.5))
+                            .text_color(c(theme::TEXT_SECONDARY))
+                            .child("Концертов поблизости не найдено"),
+                    )
+                    .child(
+                        div()
+                            .id("concerts-retry-btn")
+                            .px(px(18.0))
+                            .py(px(9.0))
+                            .rounded(theme::radius_pill())
+                            .bg(ca(0xffffff, 0x12))
+                            .hover(|s| s.bg(ca(0xffffff, 0x20)))
+                            .cursor_pointer()
+                            .text_size(px(13.5))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(c(theme::TEXT_WHITE))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.load_concerts();
+                                cx.notify();
+                            }))
+                            .child("Обновить"),
+                    )
+                    .into_any_element(),
+            );
         }
     }
 
@@ -1341,7 +1405,22 @@ pub fn render_concerts(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -
         .flex()
         .flex_col()
         .gap(px(26.0))
-        .child(subpage_header("concerts-back-btn", "Концерты", cx))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(14.0))
+                .child(nav_history_arrows(app, "concerts-nav", cx))
+                .child(
+                    div()
+                        .font_family(theme::FONT_HEADLINE)
+                        .text_size(px(theme::TEXT_VIBE_M))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(c(theme::TEXT_PRIMARY))
+                        .child("Концерты"),
+                ),
+        )
         .children(sections)
 }
 
@@ -2797,6 +2876,7 @@ pub fn render_artist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
                     })
                     // Блок «Знакомое вам >» 1-в-1 с media_1798533886912_29e80880.png!
                     .when(art.familiar_tracks > 0 || art.familiar_albums > 0, |d| {
+                        let fam_art_id = art.id.clone();
                         let fam_art_name = art.name.clone();
                         let fam_sub = match (art.familiar_tracks, art.familiar_albums) {
                             (t, 0) => plural_ru(t as usize, "трек", "трека", "треков"),
@@ -2820,8 +2900,10 @@ pub fn render_artist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
                                 .items_center()
                                 .gap(px(14.0))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.navigate(Page::Likes);
-                                    this.likes_filter = fam_art_name.clone();
+                                    this.navigate(Page::ArtistFamiliar {
+                                        id: fam_art_id.clone(),
+                                        name: fam_art_name.clone(),
+                                    });
                                     cx.notify();
                                 }))
                                 // Значок «Знакомое вам» 68×68 (тёмно-розовый квадрат со слоёными карточками 1-в-1!)
@@ -3041,6 +3123,162 @@ pub fn render_artist(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> 
         })
 }
 
+/// Страница «Знакомое вам» у исполнителя 1-в-1 с оригиналом (`/artists/{id}/familiar-you`):
+/// чистая шапка `< Знакомое вам` + две вкладки («У вас в Коллекции» / «Слушали в Моей волне») + список треков.
+pub fn render_artist_familiar(
+    app: &YandexMusicApp,
+    artist_id: &str,
+    artist_name: &str,
+    cx: &mut Context<YandexMusicApp>,
+) -> impl IntoElement {
+    let tab = app.familiar_tab.min(1);
+    let tracks_vec = if tab == 0 {
+        app.familiar_collection_tracks.clone()
+    } else {
+        app.familiar_wave_tracks.clone()
+    };
+    let total = tracks_vec.len();
+    let shared = std::sync::Arc::new(tracks_vec);
+    let list_id = if tab == 0 {
+        format!("familiar:{artist_id}:collection")
+    } else {
+        format!("familiar:{artist_id}:wave")
+    };
+    let list_title = if tab == 0 {
+        format!("{artist_name} · У вас в Коллекции")
+    } else {
+        format!("{artist_name} · Слушали в Моей волне")
+    };
+    let art_id_retry = artist_id.to_string();
+
+    div()
+        .id("familiar-scroll")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .track_scroll(&app.main_scroll)
+        .bg(c(theme::BG_CONTENT))
+        .px(px(24.0))
+        .py(px(22.0))
+        .flex()
+        .flex_col()
+        .gap(px(18.0))
+        // Шапка 1-в-1: `<` + крупный заголовок `Знакомое вам`
+        .child(subpage_header("familiar-back-btn", "Знакомое вам", cx))
+        // Две пилюли-вкладки: «У вас в Коллекции» | «Слушали в Моей волне»
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(pill_tab(
+                    "fam-tab-collection",
+                    "У вас в Коллекции",
+                    tab == 0,
+                    cx.listener(|this, _, _, cx| {
+                        this.familiar_tab = 0;
+                        cx.notify();
+                    }),
+                ))
+                .child(pill_tab(
+                    "fam-tab-wave",
+                    "Слушали в Моей волне",
+                    tab == 1,
+                    cx.listener(|this, _, _, cx| {
+                        this.familiar_tab = 1;
+                        cx.notify();
+                    }),
+                )),
+        )
+        // Список треков выбранной вкладки / скелетон / пустое состояние
+        .when(app.familiar_loading, |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children((0..8).map(|_| {
+                        div()
+                            .h(px(56.0))
+                            .w_full()
+                            .rounded(theme::radius_m())
+                            .bg(c(0x1f1f1f))
+                    })),
+            )
+        })
+        .when(!app.familiar_loading && total == 0, |el| {
+            el.child(
+                div()
+                    .py(px(36.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .text_color(c(theme::TEXT_SECONDARY))
+                            .child(
+                                app.familiar_error
+                                    .as_ref()
+                                    .map(|e| format!("Не удалось загрузить: {e}"))
+                                    .unwrap_or_else(|| {
+                                        if tab == 0 {
+                                            "В вашей коллекции нет треков этого исполнителя"
+                                                .to_string()
+                                        } else {
+                                            "В Моей волне вы ещё не слушали этого исполнителя"
+                                                .to_string()
+                                        }
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("familiar-retry-btn")
+                            .px(px(18.0))
+                            .py(px(9.0))
+                            .rounded(theme::radius_pill())
+                            .bg(ca(0xffffff, 0x12))
+                            .hover(|s| s.bg(ca(0xffffff, 0x20)))
+                            .cursor_pointer()
+                            .text_size(px(13.5))
+                            .text_color(c(theme::TEXT_WHITE))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.familiar_artist_id.clear();
+                                this.load_artist_familiar(art_id_retry.clone());
+                                cx.notify();
+                            }))
+                            .child("Обновить"),
+                    ),
+            )
+        })
+        .when(!app.familiar_loading && total > 0, |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .children(shared.iter().enumerate().map(|(i, t)| {
+                        track_row_with_id(
+                            app,
+                            "fam-row",
+                            tab * 10_000 + i,
+                            i,
+                            t,
+                            ListKind::Tracks,
+                            list_id.clone(),
+                            list_title.clone(),
+                            shared.clone(),
+                            cx,
+                        )
+                    })),
+            )
+        })
+}
+
 pub fn render_history(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> impl IntoElement {
     let active_tab = app.history_day_tab;
 
@@ -3255,10 +3493,11 @@ pub fn render_history(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) ->
                                         .gap(px(2.0))
                                         .children(shared.iter().take(40).enumerate().map(
                                             |(i, t)| {
-                                                track_row(
+                                                track_row_with_id(
                                                     app,
                                                     "hist-row",
                                                     di * 10_000 + gi * 100 + i,
+                                                    i,
                                                     t,
                                                     ListKind::Tracks,
                                                     grp_id.clone(),

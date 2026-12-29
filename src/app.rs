@@ -41,6 +41,7 @@ pub enum Page {
     Playlist { uid: String, kind: String },
     Album { id: String },
     Artist { id: String },
+    ArtistFamiliar { id: String, name: String },
     History,
     Settings,
 }
@@ -189,6 +190,10 @@ pub enum AppMsg {
         id: String,
         res: Box<Result<ArtistFull, String>>,
     },
+    FamiliarLoaded {
+        id: String,
+        res: Result<(Vec<Track>, Vec<Track>), String>,
+    },
     HistoryLoaded(Result<Vec<Day>, String>),
     SearchLoaded {
         query: String,
@@ -336,6 +341,13 @@ pub struct YandexMusicApp {
     pub active_artist: Option<ArtistFull>,
     pub active_artist_loading: bool,
 
+    pub familiar_artist_id: String,
+    pub familiar_collection_tracks: Vec<Track>,
+    pub familiar_wave_tracks: Vec<Track>,
+    pub familiar_tab: usize,
+    pub familiar_loading: bool,
+    pub familiar_error: Option<String>,
+
     pub history_days: Vec<Day>,
     pub history_loading: bool,
 
@@ -427,6 +439,11 @@ pub struct YandexMusicApp {
     pub anim_track_panel: f32,
     pub anim_queue_fs: f32,
     pub anim_page_fade: f32,
+    pub anim_player_bg: [f32; 3],
+    pub anim_player_bg_target: [f32; 3],
+    pub anim_player_bg_init: bool,
+    /// Тултип иконки свёрнутого сайдбара: `(label, y_px)` (рисуется вне `overflow_hidden`).
+    pub sidebar_tooltip: Option<(&'static str, f32)>,
     /// Отложенный пропуск трека после дизлайка (иконка + тост на ~1.1с, как в 5.84.1).
     pub pending_dislike: Option<(String, Instant)>,
     pub notification: Option<AppNotification>,
@@ -623,6 +640,12 @@ impl YandexMusicApp {
             active_album_loading: false,
             active_artist: None,
             active_artist_loading: false,
+            familiar_artist_id: String::new(),
+            familiar_collection_tracks: Vec::new(),
+            familiar_wave_tracks: Vec::new(),
+            familiar_tab: 0,
+            familiar_loading: false,
+            familiar_error: None,
             history_days: Vec::new(),
             history_loading: false,
             search_results: None,
@@ -703,6 +726,10 @@ impl YandexMusicApp {
             anim_track_panel: 0.0,
             anim_queue_fs: 0.0,
             anim_page_fade: 1.0,
+            anim_player_bg: [26.0, 26.0, 26.0],
+            anim_player_bg_target: [26.0, 26.0, 26.0],
+            anim_player_bg_init: false,
+            sidebar_tooltip: None,
             pending_dislike: None,
             notification: None,
             anim_toast: 0.0,
@@ -1056,6 +1083,28 @@ impl YandexMusicApp {
                     self.active_artist_loading = false;
                     if let Ok(data) = *res {
                         self.active_artist = Some(data);
+                    }
+                }
+            }
+            AppMsg::FamiliarLoaded { id, res } => {
+                if self.familiar_artist_id == id {
+                    self.familiar_loading = false;
+                    match res {
+                        Ok((col, wave)) => {
+                            if col.is_empty() && !wave.is_empty() {
+                                self.familiar_tab = 1;
+                            } else {
+                                self.familiar_tab = 0;
+                            }
+                            self.familiar_collection_tracks = col;
+                            self.familiar_wave_tracks = wave;
+                            self.familiar_error = None;
+                        }
+                        Err(e) => {
+                            self.familiar_collection_tracks.clear();
+                            self.familiar_wave_tracks.clear();
+                            self.familiar_error = Some(e);
+                        }
                     }
                 }
             }
@@ -1684,6 +1733,7 @@ impl YandexMusicApp {
             Page::Playlist { uid, kind } => self.load_playlist(uid.clone(), kind.clone()),
             Page::Album { id } => self.load_album(id.clone()),
             Page::Artist { id } => self.load_artist(id.clone()),
+            Page::ArtistFamiliar { id, .. } => self.load_artist_familiar(id.clone()),
             Page::History => {
                 if self.history_days.is_empty() && !self.history_loading {
                     self.load_history();
@@ -2133,6 +2183,51 @@ impl YandexMusicApp {
         std::thread::spawn(move || {
             let res = Box::new(api.artist_full(&id));
             let _ = tx.send(AppMsg::ArtistLoaded { id, res });
+            wake.store(true, Ordering::Release);
+        });
+    }
+
+    pub fn load_artist_familiar(&mut self, id: String) {
+        let Some(api) = self.api.clone() else { return };
+        if self.familiar_artist_id == id
+            && (!self.familiar_collection_tracks.is_empty()
+                || !self.familiar_wave_tracks.is_empty())
+            && !self.familiar_loading
+        {
+            return;
+        }
+        self.familiar_artist_id = id.clone();
+        self.familiar_collection_tracks.clear();
+        self.familiar_wave_tracks.clear();
+        self.familiar_tab = 0;
+        self.familiar_error = None;
+        self.familiar_loading = true;
+        let tx = self.tx.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let res = api
+                .get_raw(&format!(
+                    "/artists/{id}/familiar-you?waveTracksLimit=100&collectionTracksLimit=100&collectionAlbumsLimit=20"
+                ))
+                .map(|v| {
+                    let parse_list = |ptr: &str| -> Vec<Track> {
+                        let mut seen = std::collections::HashSet::new();
+                        v.pointer(ptr)
+                            .and_then(|t| t.as_array())
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| {
+                                yamusic_core::api::types::parse_track(x.get("track").unwrap_or(x))
+                            })
+                            .filter(|t| seen.insert(t.id.clone()))
+                            .collect()
+                    };
+                    (
+                        parse_list("/collection/tracks"),
+                        parse_list("/wave/tracks"),
+                    )
+                });
+            let _ = tx.send(AppMsg::FamiliarLoaded { id, res });
             wake.store(true, Ordering::Release);
         });
     }
@@ -2659,6 +2754,38 @@ impl YandexMusicApp {
         self.track_menu_submenu = None;
     }
 
+    pub fn open_lyrics_for_track(&mut self, track: &Track) {
+        self.close_track_menus();
+        self.queue_fullscreen = false;
+        self.fullscreen_vibe = false;
+        self.lyrics_fullscreen = true;
+        self.fullscreen_lyrics_shown = true;
+        self.lyrics_last_active.set(None);
+        self.anim_lyrics_initialized = false;
+        if self
+            .state
+            .track
+            .as_ref()
+            .is_some_and(|cur| cur.id == track.id)
+        {
+            self.load_current_lyrics();
+            return;
+        }
+        let Some(api) = self.api.clone() else { return };
+        let track_id = track.id.clone();
+        self.lyrics_track_id = Some(track_id.clone());
+        self.lyrics_data = None;
+        self.lyrics_error = None;
+        self.lyrics_loading = true;
+        let tx = self.tx.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let res = api.lyrics(&track_id);
+            let _ = tx.send(AppMsg::LyricsLoaded { track_id, res });
+            wake.store(true, Ordering::Release);
+        });
+    }
+
     pub fn open_track_info(&mut self, track: Track) {
         self.close_track_menus();
         self.lyrics_fullscreen = false;
@@ -3094,6 +3221,45 @@ impl YandexMusicApp {
             theme::SIDEBAR_FULL
         };
         active |= approach(&mut self.anim_sidebar_w, sb_target, 14.0, 0.4);
+
+        // 3b2. Плавный переход цвета фона плеер-бара при смене трека (0.25-0.35s)
+        let target_bar_bg = if self.mod_settings.disable_per_track_colors {
+            theme::player_bar_tint(None).0
+        } else {
+            let rgb = self.state.track.as_ref().and_then(|t| {
+                t.color.or_else(|| {
+                    let cov = t.cover_url(200)?;
+                    let hex = ui::sample_cover_tint(self, Some(cov.as_str()), 200);
+                    if hex == 0x3a3a3a {
+                        None
+                    } else {
+                        Some([
+                            ((hex >> 16) & 0xff) as u8,
+                            ((hex >> 8) & 0xff) as u8,
+                            (hex & 0xff) as u8,
+                        ])
+                    }
+                })
+            });
+            theme::player_bar_tint(rgb).0
+        };
+        self.anim_player_bg_target = [
+            target_bar_bg.r * 255.0,
+            target_bar_bg.g * 255.0,
+            target_bar_bg.b * 255.0,
+        ];
+        if !self.anim_player_bg_init {
+            self.anim_player_bg = self.anim_player_bg_target;
+            self.anim_player_bg_init = true;
+        }
+        for i in 0..3 {
+            active |= approach(
+                &mut self.anim_player_bg[i],
+                self.anim_player_bg_target[i],
+                8.5,
+                0.6,
+            );
+        }
 
         // 3c. Плавное появление/скрытие поповеров, панелей, полноэкранной очереди и страниц
         let acc_target = if self.account_menu_open { 1.0 } else { 0.0 };
@@ -3637,6 +3803,38 @@ impl Render for YandexMusicApp {
             .when(is_logged_in && self.entity_menu.is_some(), |el| {
                 el.child(ui::render_entity_menu(self, cx))
             })
+            // Тултип иконки свёрнутого сайдбара (вне `overflow_hidden` сайдбара!)
+            .when(
+                is_logged_in && self.sidebar_collapsed && !self.fullscreen_vibe,
+                |el| {
+                    el.when_some(self.sidebar_tooltip, |d, (label, y_px)| {
+                        d.child(
+                            div()
+                                .id("sidebar-tooltip-pill")
+                                .absolute()
+                                .left(px(self.anim_sidebar_w + 10.0))
+                                .top(px(y_px))
+                                .px(px(12.0))
+                                .py(px(6.0))
+                                .rounded(theme::radius_m())
+                                .bg(c(0x262626))
+                                .border_1()
+                                .border_color(theme::border_popover())
+                                .shadow(vec![gpui::BoxShadow {
+                                    color: ca(0x000000, 0x88).into(),
+                                    offset: gpui::point(px(0.0), px(4.0)),
+                                    blur_radius: px(14.0),
+                                    spread_radius: px(0.0),
+                                    inset: false,
+                                }])
+                                .text_size(px(13.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(c(theme::TEXT_WHITE))
+                                .child(label),
+                        )
+                    })
+                },
+            )
             // Единая система уведомлений 5.84.1 (`BaseNotification_root__FwcCd`: 40×40 обложка/иконка + текст + ссылка + крестик)
             .when_some(self.notification.clone(), |el, notif| {
                 let toast_t = self.anim_toast.clamp(0.0, 1.0);

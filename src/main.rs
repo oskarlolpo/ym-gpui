@@ -23,13 +23,25 @@ use gpui::{
 use gpui_platform::application;
 
 fn main() {
+    #[cfg(windows)]
+    unsafe {
+        // Защищаем аудиопоток cpal от прерываний при высокой нагрузке на ПК
+        // (безопасный уровень ABOVE_NORMAL, как у AIMP / foobar2000).
+        const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+        extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn SetPriorityClass(h_process: isize, dw_priority_class: u32) -> i32;
+        }
+        let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    }
+
     secret::init_core_config();
     let assets = YmAssets::load();
     let fonts = load_yandex_fonts();
 
     application()
         .with_assets(assets)
-        .with_quit_mode(QuitMode::LastWindowClosed)
+        .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             if !fonts.is_empty() {
                 let _ = cx.text_system().add_fonts(fonts);

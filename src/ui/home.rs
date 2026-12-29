@@ -4,8 +4,8 @@
 use crate::app::{Page, YandexMusicApp};
 use crate::theme::{self, c, ca};
 use crate::ui::{
-    cover_box, icon, lcard_tile, mix_card_tile, page_header, pill_tab, section_header_with_arrows,
-    shelf, track_columns_shelf, wide_cover_box,
+    cover_box, icon, lcard_tile, mix_card_tile, nav_history_arrows, pill_tab,
+    section_header_with_arrows, shelf, track_columns_shelf, wide_cover_box,
 };
 use crate::vibe;
 use gpui::prelude::FluentBuilder;
@@ -270,7 +270,7 @@ pub fn render_home(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> im
         )
 }
 
-/// Страница «Книги и подкасты» (`/landing/skeleton/non_music`).
+/// Страница «Книги и подкасты» (`/landing/skeleton/non_music`, `.NonMusicPage_root__IPKkH`).
 pub fn render_nonmusic(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -> impl IntoElement {
     div()
         .id("nonmusic-scroll")
@@ -281,16 +281,101 @@ pub fn render_nonmusic(app: &YandexMusicApp, cx: &mut Context<YandexMusicApp>) -
         .track_scroll(&app.main_scroll)
         .bg(c(theme::BG_CONTENT))
         .px(px(24.0))
-        .py(px(24.0))
+        .py(px(22.0))
         .flex()
         .flex_col()
-        .child(page_header("Книги и подкасты", None))
+        .gap(px(4.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(14.0))
+                .mb(px(16.0))
+                .child(nav_history_arrows(app, "nonmusic-nav", cx))
+                .child(
+                    div()
+                        .font_family(theme::FONT_HEADLINE)
+                        .text_size(px(theme::TEXT_VIBE_M))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(c(theme::TEXT_PRIMARY))
+                        .child("Книги и подкасты"),
+                ),
+        )
         .when(app.nonmusic_loading && app.nonmusic_skeleton.is_none(), |el| {
+            // Скелетоны загрузки как в 5.84.1 (`NonMusicPage`)
             el.child(
                 div()
-                    .text_size(px(14.0))
-                    .text_color(c(theme::TEXT_SECONDARY))
-                    .child("Загрузка раздела..."),
+                    .flex()
+                    .flex_col()
+                    .gap(px(24.0))
+                    .child(
+                        div()
+                            .h(px(88.0))
+                            .w_full()
+                            .rounded(theme::radius_xl())
+                            .bg(c(0x1f1f1f)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(14.0))
+                            .child(div().flex_1().h(px(68.0)).rounded(theme::radius_xl()).bg(c(0x1f1f1f)))
+                            .child(div().flex_1().h(px(68.0)).rounded(theme::radius_xl()).bg(c(0x1f1f1f))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(16.0))
+                            .children((0..2).map(|_| {
+                                div()
+                                    .w(px(415.0))
+                                    .flex_none()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(8.0))
+                                    .child(div().w(px(415.0)).h(px(250.0)).rounded(px(12.0)).bg(c(0x1f1f1f)))
+                                    .child(div().w(px(220.0)).h(px(15.0)).rounded(px(7.0)).bg(c(0x1f1f1f)))
+                                    .child(div().w(px(160.0)).h(px(12.0)).rounded(px(6.0)).bg(c(0x1a1a1a)))
+                            })),
+                    ),
+            )
+        })
+        .when(!app.nonmusic_loading && app.nonmusic_skeleton.is_none(), |el| {
+            el.child(
+                div()
+                    .py(px(40.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(icon("non_music_m", 32.0, c(theme::TEXT_MUTED)))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .text_color(c(theme::TEXT_SECONDARY))
+                            .child("Не удалось загрузить «Книги и подкасты»"),
+                    )
+                    .child(
+                        div()
+                            .id("nonmusic-retry-btn")
+                            .px(px(18.0))
+                            .py(px(9.0))
+                            .rounded(theme::radius_pill())
+                            .bg(ca(0xffffff, 0x12))
+                            .hover(|s| s.bg(ca(0xffffff, 0x20)))
+                            .cursor_pointer()
+                            .text_size(px(13.5))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(c(theme::TEXT_WHITE))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.load_nonmusic();
+                                cx.notify();
+                            }))
+                            .child("Повторить"),
+                    ),
             )
         })
         .when_some(app.nonmusic_skeleton.as_ref(), |el, sk| {
