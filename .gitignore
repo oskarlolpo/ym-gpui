@@ -1,0 +1,14 @@
+/target/
+/dist/
+*.log
+*.tmp
+*.bak
+*.zip
+.env
+config.json
+mod_settings.json
+*.key
+*.pem
+*.cookie
+HANDOFF.md
+

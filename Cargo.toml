@@ -1,0 +1,39 @@
+[package]
+name = "ym-gpui"
+version = "0.1.0"
+edition = "2021"
+description = "Классическая Яндекс Музыка (визуал 5.84.1) на чистом Rust + GPUI + yamusic-core"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+yamusic-core = { path = "F:/oskarlolpoPC/ЯМ by oskarlolpo/MixMode/crates/core", features = ["socks"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+smallvec = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.59"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security_Cryptography",
+  "Win32_System_LibraryLoader",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = 2
+lto = "off"
+codegen-units = 16
+strip = true
+panic = "abort"
+
+[profile.release.package.ym-gpui]
+opt-level = 3
