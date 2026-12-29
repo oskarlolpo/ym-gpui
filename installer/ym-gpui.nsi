@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 SetCompressor /SOLID lzma
 
 !include "MUI2.nsh"
@@ -19,6 +19,8 @@ RequestExecutionLevel user
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 
+!define MUI_ICON "..\assets\app.ico"
+!define MUI_UNICON "..\assets\app.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить ${APP_NAME}"
@@ -41,7 +43,12 @@ Section "Основная программа" SecMain
   nsExec::ExecToLog 'taskkill /F /IM "${APP_EXE}"'
   Pop $0
 
+  ; Удаляем старый ярлык с битой кодировкой от предыдущей сборки инсталлятора
+  Delete "$DESKTOP\РЇРЅРґРµРєСЃ РњСѓР·С‹РєР° (GPUI).lnk"
+  RMDir /r "$SMPROGRAMS\РЇРЅРґРµРєСЃ РњСѓР·С‹РєР° (GPUI)"
+
   File "..\target\release\${APP_EXE}"
+  File "..\assets\app.ico"
   File "..\README.md"
   File "..\CHANGELOG.md"
 
@@ -53,17 +60,17 @@ Section "Основная программа" SecMain
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP_PUBLISHER}"
   WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${APP_URL}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; Ярлыки в меню «Пуск» и на рабочем столе
+  ; Ярлыки в меню «Пуск» и на рабочем столе с иконкой
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Удалить ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app.ico" 0
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Удалить ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\app.ico" 0
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app.ico" 0
 SectionEnd
 
 Section "Uninstall"
@@ -71,6 +78,7 @@ Section "Uninstall"
   Pop $0
 
   Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\Uninstall.exe"
